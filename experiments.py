@@ -87,35 +87,23 @@ class ExperimentRunner:
             logger.error(f"Setup failed: {e}")
             return False
     
-    def get_search_function(self, search_mode: str = 'rrf'):
+    def get_search_function(self, search_mode: str = 'hybrid'):
         """
         Возвращает функцию поиска для заданного режима
         """
-        def search_rrf(query, query_vector, alpha, rank_constant=60, window_size=100):
-            return self.es_client.hybrid_search_rrf(
-                query=query,
-                query_vector=query_vector,
-                alpha=alpha,
-                rank_constant=int(rank_constant),
-                rank_window_size=int(window_size),
-                size=10
-            )
-        
-        def search_linear(query, query_vector, alpha):
-            return self.es_client.hybrid_search_linear(
+        def search_hybrid(query, query_vector, alpha, **kwargs):
+            # Используем hybrid_search (работает на бесплатной лицензии)
+            return self.es_client.hybrid_search(
                 query=query,
                 query_vector=query_vector,
                 alpha=alpha,
                 size=10
             )
-        
-        if search_mode == 'rrf':
-            return search_rrf
-        else:
-            return search_linear
+    
+        return search_hybrid
     
     def run_single_experiment(self, optimizer_name: str, 
-                              search_mode: str = 'rrf',
+                              search_mode: str = 'hybrid',
                               n_iterations: int = 100,
                               n_repeat: int = 1) -> Dict[str, Any]:
         """
@@ -176,7 +164,7 @@ class ExperimentRunner:
         }
     
     def run_full_experiments(self, n_repeats: int = 5,
-                            search_mode: str = 'rrf',
+                            search_mode: str = 'hybrid',
                             n_iterations: int = 100) -> pd.DataFrame:
         """
         Запуск полного набора экспериментов с повторениями

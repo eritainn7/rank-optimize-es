@@ -18,8 +18,8 @@ def main():
     parser = argparse.ArgumentParser(description='Elasticsearch Optimization Experiments')
     parser.add_argument('--dataset', type=str, default='nfcorpus',
                        help='Dataset name (nfcorpus, trec-covid, synthetic)')
-    parser.add_argument('--search-mode', type=str, default='rrf',
-                       choices=['rrf', 'linear'],
+    parser.add_argument('--search-mode', type=str, default='hybrid',
+                       choices=['hybrid', 'linear'],
                        help='Hybrid search mode')
     parser.add_argument('--n-repeats', type=int, default=5,
                        help='Number of experiment repeats')

@@ -1,9 +1,9 @@
 """
-Генетический алгоритм (GA) с турнирной селекцией и BLX-α кроссинговером
+Генетический алгоритм (GA) для оптимизации параметров
 """
 import numpy as np
-from typing import Dict, Tuple, Callable, List, Any
-from deap import base, creator, tools, algorithms
+from typing import Dict, Tuple, Callable, List
+from deap import base, creator, tools
 
 
 def genetic_algorithm(objective: Callable,
@@ -23,14 +23,14 @@ def genetic_algorithm(objective: Callable,
         n_iterations: общее количество итераций (поколений * pop_size)
         pop_size: размер популяции
         crossover_prob: вероятность кроссинговера
-        mutation_prob: вероятность мутации для каждого гена
-        elitism_size: количество лучших особей, сохраняемых в следующем поколении
-        random_state: seed для воспроизводимости
+        mutation_prob: вероятность мутации
+        elitism_size: количество лучших особей в следующем поколении
+        random_state: seed
     
     Возвращает:
         best_params: лучшие найденные параметры
         best_score: лучший достигнутый score
-        history: история лучших значений по поколениям
+        history: история лучших значений
     """
     np.random.seed(random_state)
     
@@ -38,10 +38,7 @@ def genetic_algorithm(objective: Callable,
     param_ranges = [bounds[name] for name in param_names]
     
     # Расчёт количества поколений
-    n_generations = n_iterations // pop_size
-    if n_generations < 1:
-        n_generations = 1
-        pop_size = n_iterations
+    n_generations = max(1, n_iterations // pop_size)
     
     # Создание типов для DEAP
     creator.create("FitnessMax", base.Fitness, weights=(1.0,))
@@ -49,19 +46,19 @@ def genetic_algorithm(objective: Callable,
     
     toolbox = base.Toolbox()
     
-    # Регистрация генераторов для каждого параметра
-    def generate_param(low, high):
-        return np.random.uniform(low, high)
-    
+    # Генераторы для каждого параметра
     for i, (name, (low, high)) in enumerate(bounds.items()):
-        toolbox.register(f"attr_{name}", generate_param, low, high)
+        def gen_param(low_val=low, high_val=high):
+            if isinstance(low_val, int) or isinstance(high_val, int):
+                return np.random.randint(low_val, high_val + 1)
+            return np.random.uniform(low_val, high_val)
+        toolbox.register(f"attr_{name}", gen_param)
     
-    # Создание особи как списка из всех параметров
-    toolbox.register("individual", tools.initCycle, creator.Individual,
-                     [getattr(toolbox, f"attr_{name}") for name in param_names],
-                     n=1)
+    # Создание особи
+    def create_individual():
+        return [getattr(toolbox, f"attr_{name}")() for name in param_names]
     
-    # Создание популяции
+    toolbox.register("individual", tools.initIterate, creator.Individual, create_individual)
     toolbox.register("population", tools.initRepeat, list, toolbox.individual)
     
     # Оценка фитнесса
@@ -70,49 +67,36 @@ def genetic_algorithm(objective: Callable,
         return (objective(params),)
     
     toolbox.register("evaluate", evaluate)
-    
-    # Селекция (турнирная)
     toolbox.register("select", tools.selTournament, tournsize=3)
-    
-    # Кроссинговер BLX-α
     toolbox.register("mate", tools.cxBlend, alpha=0.5)
     
-    # Мутация (гауссовская с адаптивной сигмой)
-    def mutGaussianAdaptive(individual, mu=0, sigma=0.1, indpb=0.2, 
-                            low_limits=None, high_limits=None):
-        for i in range(len(individual)):
-            if np.random.random() < indpb:
-                individual[i] += np.random.normal(mu, sigma)
-                # Ограничение границами
-                if low_limits and i < len(low_limits):
-                    individual[i] = max(individual[i], low_limits[i])
-                if high_limits and i < len(high_limits):
-                    individual[i] = min(individual[i], high_limits[i])
-        return individual,
-    
+    # Мутация с ограничением границ
     low_limits = [low for low, _ in param_ranges]
     high_limits = [high for _, high in param_ranges]
     
-    toolbox.register("mutate", mutGaussianAdaptive, mu=0, sigma=0.1, 
-                     indpb=mutation_prob, low_limits=low_limits, 
-                     high_limits=high_limits)
+    def mutGaussianBounded(individual, mu=0, sigma=0.1, indpb=0.2):
+        for i in range(len(individual)):
+            if np.random.random() < indpb:
+                individual[i] += np.random.normal(mu, sigma)
+                individual[i] = max(individual[i], low_limits[i])
+                individual[i] = min(individual[i], high_limits[i])
+        return individual,
     
-    # История лучших значений
-    history = []
+    toolbox.register("mutate", mutGaussianBounded, sigma=0.1, indpb=mutation_prob)
     
     # Статистика
     stats = tools.Statistics(lambda ind: ind.fitness.values)
     stats.register("max", np.max)
-    stats.register("avg", np.mean)
     
-    # Создание начальной популяции
+    # Запуск эволюции
     population = toolbox.population(n=pop_size)
     
     # Оценка начальной популяции
     for individual in population:
         toolbox.evaluate(individual)
     
-    # Эволюционный цикл
+    history = []
+    
     for generation in range(n_generations):
         # Отбор
         offspring = toolbox.select(population, len(population) - elitism_size)
@@ -131,18 +115,16 @@ def genetic_algorithm(objective: Callable,
                 toolbox.mutate(mutant)
                 del mutant.fitness.values
         
-        # Оценка новых особей
-        invalid_individuals = [ind for ind in offspring if not ind.fitness.valid]
-        for individual in invalid_individuals:
-            toolbox.evaluate(individual)
+        # Оценка
+        invalid = [ind for ind in offspring if not ind.fitness.valid]
+        for ind in invalid:
+            toolbox.evaluate(ind)
         
         # Элитизм
         best_individuals = tools.selBest(population, elitism_size)
-        
-        # Формирование новой популяции
         population[:] = best_individuals + offspring
         
-        # Сбор статистики
+        # История
         record = stats.compile(population)
         history.append(record["max"])
         
@@ -150,7 +132,7 @@ def genetic_algorithm(objective: Callable,
             print(f"  Поколение {generation+1}/{n_generations}, "
                   f"лучший NDCG@10: {record['max']:.4f}")
     
-    # Получение лучшего решения
+    # Лучшее решение
     best_individual = tools.selBest(population, 1)[0]
     best_score = best_individual.fitness.values[0]
     best_params = dict(zip(param_names, best_individual))

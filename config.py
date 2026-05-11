@@ -55,9 +55,15 @@ class OptimizationConfig:
         if self.param_bounds is None:
             self.param_bounds = {
                 'alpha': (0.0, 1.0),           # Вес семантического поиска
-                'rank_constant': (1.0, 500.0),  # Константа RRF
-                'window_size': (10.0, 2000.0)   # Размер окна RRF
+                # 'rank_constant': (1.0, 500.0),  # Константа RRF
+                # 'window_size': (10.0, 2000.0)   # Размер окна RRF
             }
+# Границы параметров для разных режимов
+PARAM_BOUNDS_SIMPLE = {
+    'alpha': (0.0, 1.0)
+}
+
+PARAM_BOUNDS_FULL = PARAM_BOUNDS_SIMPLE.copy()  # Для бесплатной версии используем только alpha
 
 # Параметры для Genetic Algorithm
 GA_CONFIG = {
