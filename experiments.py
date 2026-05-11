@@ -17,7 +17,7 @@ from data_loader import DataLoader
 from evaluator import ExperimentEvaluator, RankEvaluator
 from config import (
     ElasticsearchConfig, IndexConfig, SearchConfig, OptimizationConfig,
-    GA_CONFIG, SA_CONFIG, BO_CONFIG, PARAM_BOUNDS_SIMPLE, PARAM_BOUNDS_FULL
+    PARAM_BOUNDS_SIMPLE, PARAM_BOUNDS_FULL
 )
 
 # Импорт оптимизаторов
@@ -103,12 +103,10 @@ class ExperimentRunner:
         return search_hybrid
     
     def run_single_experiment(self, optimizer_name: str, 
-                              search_mode: str = 'hybrid',
-                              n_iterations: int = 100,
-                              n_repeat: int = 1) -> Dict[str, Any]:
-        """
-        Запуск одного эксперимента с заданным оптимизатором
-        """
+                            search_mode: str = 'hybrid',
+                            n_iterations: int = 100,
+                            n_repeat: int = 1) -> Dict[str, Any]:
+        
         optimizers = {
             'random_search': random_search,
             'bayesian': bayesian_optimization,
@@ -116,40 +114,46 @@ class ExperimentRunner:
             'annealing': simulated_annealing
         }
         
-        optimizer_kwargs = {
+        # Параметры для каждого оптимизатора (единообразно через n_iterations)
+        optimizer_params = {
             'random_search': {'n_iterations': n_iterations},
             'bayesian': {'n_iterations': n_iterations, 'n_initial_points': 10},
-            'genetic': {**GA_CONFIG, 'n_iterations': n_iterations},
-            'annealing': {**SA_CONFIG, 'n_iterations': n_iterations}
+            'genetic': {
+                'n_iterations': n_iterations,
+                'pop_size': 20,
+                'crossover_prob': 0.7,
+                'mutation_prob': 0.2,
+                'elitism_size': 2
+            },
+            'annealing': {'n_iterations': n_iterations, 'initial_temp': 5230.0}
         }
         
-        if optimizer_name not in optimizers:
-            raise ValueError(f"Unknown optimizer: {optimizer_name}")
-        
         optimizer = optimizers[optimizer_name]
-        kwargs = optimizer_kwargs[optimizer_name]
+        params = optimizer_params[optimizer_name]
         
-        # Поисковая функция
-        search_func = self.get_search_function(search_mode)
-        
-        # Границы параметров
-        if search_mode == 'linear':
-            param_bounds = PARAM_BOUNDS_SIMPLE
-        else:
-            param_bounds = PARAM_BOUNDS_FULL
-        
-        # Целевая функция
-        def objective(params):
-            return self.evaluator.evaluate_parameters(
-                search_func, self.test_queries, params
+        # Функция поиска
+        def search_func(query, query_vector, **kwargs):
+            return self.es_client.hybrid_search(
+                query=query,
+                query_vector=query_vector,
+                alpha=kwargs.get('alpha', 0.5),
+                size=10
             )
         
-        # Запуск оптимизации
+        # Границы параметров
+        param_bounds = {'alpha': (0.0, 1.0)}
+        
+        # Целевая функция
+        def objective(params_dict):
+            return self.evaluator.evaluate_parameters(
+                search_func, self.test_queries, params_dict
+            )
+        
         start_time = time.time()
         best_params, best_score, history = optimizer(
             objective=objective,
             bounds=param_bounds,
-            **kwargs
+            **params
         )
         elapsed_time = time.time() - start_time
         
